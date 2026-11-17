@@ -107,6 +107,10 @@ def lint(rep: Reporter) -> int:
         except (OSError, ValueError) as err:
             bad(r.kind, r.name, f"invalid JSON: {err}")
             continue
+        if r.kind == "pipeline":
+            unknown = resources.pipeline_params_used(r.path) - set(resources.PackSettings().params())
+            if unknown:
+                bad(r.kind, r.name, f"unknown install settings: {', '.join(sorted(unknown))}")
         if r.kind in ("component_template", "index_template"):
             settings = (body.get("template") or {}).get("settings") or {}
             for key in _walk_keys(settings):

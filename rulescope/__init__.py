@@ -14,7 +14,7 @@ the installer, standard library only:
 Connection settings come from a target file (KEY=VALUE lines) and the environment.
 Environment variables win over the file. Values may use ${VAR}.
 
-    LAGPROF_TARGET  docker | self-managed | cloud | serverless
+    RULESCOPE_TARGET     docker | self-managed | cloud | serverless (LAGPROF_TARGET still works)
     ES_URL, KIBANA_URL   or   CLOUD_ID (cloud)
     ES_API_KEY           or   ES_USERNAME + ES_PASSWORD
     CA_CERT              path to a CA certificate (optional)
@@ -25,6 +25,11 @@ Environment variables win over the file. Values may use ${VAR}.
                          (limited) privileges. Without it they use the installer's.
                          RULESCOPE_WORKFLOW_API_KEY sets one for every module;
                          LAGPROF_WORKFLOW_API_KEY still works for the lag module.
+    RULESCOPE_CLUSTER_NAME   stamped on every document (default: the Elasticsearch
+                         cluster name)
+    RULESCOPE_TENANT_ID  stamped on every document when set
+    RULESCOPE_STORE_QUERY    true stores rule query text in the catalog (default false)
+    RULESCOPE_STORE_USERS    false drops rule created_by and updated_by (default true)
 
 The lab scripts import the scripts/lagprof.py compatibility wrapper, which re-exports
 the submodules' public names in one namespace.

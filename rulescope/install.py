@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import resources
@@ -11,10 +11,11 @@ from .client import Client, HttpError
 from .core import PACK_ROOT, VERSION, WORKFLOWS_API, ConfigError, space_prefix
 from .modules import DEFAULT_MODULES, MODULES, resolve
 from .report import Reporter
-from .resources import (ES_PATHS, LOOKUP_INDICES, VERSION_TAG, VERSION_TAG_PREFIXES, Resource,
+from .resources import (ES_PATHS, LOOKUP_INDICES, VERSION_TAG, VERSION_TAG_PREFIXES, PackSettings, Resource,
                         installed_version, load_json, mapped_fields, marker_extra, marker_version, module_resources,
                         pack_resources,
-                        render_alert_rule, render_dashboard, render_module_workflow, render_role, role_spaces,
+                        render_alert_rule, render_dashboard, render_module_workflow, render_pipeline, render_role,
+                        role_spaces,
                         with_meta, workflow_name)
 
 
@@ -26,10 +27,22 @@ class InstallOptions:
     import_workflow: bool = True
     force: bool = False
     modules: tuple[str, ...] = DEFAULT_MODULES
+    settings: PackSettings = field(default_factory=PackSettings)
 
     @property
     def kibana_space(self) -> str | None:
         return self.space if self.workflow == "per-space" else None
+
+
+def settings_from(client: Client, cfg) -> PackSettings:
+    """The install settings from the target file. Without RULESCOPE_CLUSTER_NAME, the
+    cluster name is the Elasticsearch cluster name from GET /."""
+    name = cfg.cluster_name
+    if not name:
+        _, info = client.es("GET", "/")
+        name = str((info or {}).get("cluster_name") or "")
+    return PackSettings(cluster_name=name, tenant_id=cfg.tenant_id,
+                        store_query=cfg.store_query, store_users=cfg.store_users)
 
 
 def module_of(name: str) -> str | None:
@@ -172,7 +185,7 @@ def install_one(client: Client, rep: Reporter, r: Resource, opts: InstallOptions
         return 0
 
     spaces = role_spaces(opts.workflow, opts.space)
-    marker = resources.fingerprint(r.path, marker_extra(r, spaces, space))
+    marker = resources.fingerprint(r.path, marker_extra(r, spaces, space, opts.settings))
     current = installed_version(client, r, space)
     if current == marker and not opts.force:
         rep.line("unchanged", r.kind, r.name, f"v{VERSION}")
@@ -180,7 +193,8 @@ def install_one(client: Client, rep: Reporter, r: Resource, opts: InstallOptions
     verb = "created" if current is None else "updated"
 
     if r.kind in ES_PATHS:
-        client.es("PUT", ES_PATHS[r.kind] + r.name, with_meta(load_json(r.path), marker))
+        body = render_pipeline(r.path, opts.settings) if r.kind == "pipeline" else load_json(r.path)
+        client.es("PUT", ES_PATHS[r.kind] + r.name, with_meta(body, marker))
         if r.kind == "component_template":
             sync_existing_mappings(client, rep, r)
     elif r.kind == "dashboard":
@@ -291,7 +305,11 @@ def _whoami(client: Client) -> str:
 
 
 def status(client: Client, rep: Reporter, space: str | None = None,
-           modules: tuple[str, ...] = DEFAULT_MODULES) -> int:
+           modules: tuple[str, ...] = DEFAULT_MODULES, settings: PackSettings | None = None) -> int:
+    if settings is not None:
+        tenant = settings.tenant_id or "(none)"
+        rep.note(f"settings: cluster name {settings.cluster_name or '(none)'}, tenant {tenant}, "
+                 f"store query {str(settings.store_query).lower()}, store users {str(settings.store_users).lower()}")
     for r in pack_resources(space, modules):
         if r.kind == "workflow":
             # Per-space copies live in their own space.
@@ -313,7 +331,7 @@ def status(client: Client, rep: Reporter, space: str | None = None,
             rep.line("error", r.kind, r.name, str(err))
             continue
         spaces = role_spaces("per-space" if space else "all-spaces", space)
-        marker = resources.fingerprint(r.path, marker_extra(r, spaces, space))
+        marker = resources.fingerprint(r.path, marker_extra(r, spaces, space, settings))
         if v is None:
             rep.line("missing", r.kind, r.name)
         elif v == marker:

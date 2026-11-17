@@ -18,7 +18,8 @@ The lag-only code is tagged `v0.1.0-lab` as a checkpoint.
 | 2. Workflow templates and rendering | Done: both lag workflows are rendered from one template, byte for byte; lint checks bulk row positions against each query's `KEEP` |
 | 3. Catalog module | Done: sync and snapshot workflows in both scopes, pipelines, role, dashboard and stale-catalog alert. See [modules/catalog/README.md](modules/catalog/README.md). The lab syncs 2,302 rules in Default (2,304 in all) with disabled rules; the overlap test and a least-privilege run pass |
 | 4. Lag module onto the catalog | Done: the lag workflow reads `rulescope-catalog-rule-streams` and records `catalog_stale` when the catalog hasn't synced in 2 hours. Indices renamed to `rulescope-lag-*`; lab history migrated. The lab validation passed again (run `step4-20261116-2116`: estimate 55.8%, observed 55.2%) |
-| 5. Cluster and tenant fields | Next |
+| 5. Cluster and tenant fields | Done: `rulescope-stamp` sets `rulescope.cluster.name` (default: the Elasticsearch cluster name) and `rulescope.tenant.id` on every document, from `RULESCOPE_CLUSTER_NAME` and `RULESCOPE_TENANT_ID`. Query text stays off unless `RULESCOPE_STORE_QUERY=true`; `RULESCOPE_STORE_USERS=false` drops user names. `RULESCOPE_TARGET` replaces `LAGPROF_TARGET`, which still works |
+| 6. Cloud and Serverless smoke tests, `v0.2.0` | Next |
 
 ## Status at a glance (Nov 14, 2026)
 

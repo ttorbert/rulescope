@@ -4,7 +4,8 @@
 The pipelines are sent inline from modules/*/elasticsearch/ingest-pipelines/. The
 parse pipelines end by calling rulescope-stamp by name, so the catalog must be
 installed on the cluster (python3 -m rulescope install --modules catalog). Expectations use dotted paths; null means the field
-must be absent, and "*" means it must be present with any value.
+must be absent, and "*" means it must be present with any value. A case's "settings"
+renders the pipeline with those install settings (see PackSettings).
 
     run_simulate.py --target-file targets/docker.env
 """
@@ -14,15 +15,18 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from rulescope.client import Client  # noqa: E402
 from rulescope.config import load_config  # noqa: E402
-from rulescope.resources import strip_notes  # noqa: E402
+from rulescope.resources import PackSettings, render_pipeline, strip_notes  # noqa: E402
 
 MISSING = object()
+# Install settings the pipelines are rendered with, unless a case sets its own.
+FIXTURE_SETTINGS = PackSettings(cluster_name="fixture-cluster", tenant_id="fixture-tenant")
 
 
 def get_path(doc: dict, dotted: str):
@@ -59,12 +63,16 @@ def main() -> int:
     failures = total = 0
     for pipeline, cases in fixtures.items():
         path = next(ROOT.glob(f"modules/*/elasticsearch/ingest-pipelines/{pipeline}.json"))
-        body = strip_notes(json.loads(path.read_text()))
-        _, out = client.es("POST", "/_ingest/pipeline/_simulate", {
-            "pipeline": body,
-            "docs": [{"_source": c["input"]} for c in cases],
-        })
-        for case, result in zip(cases, out["docs"]):
+        rel = str(path.relative_to(ROOT))
+        # One simulate call per case, because a case may render the pipeline with its
+        # own install settings ("settings", over FIXTURE_SETTINGS).
+        for case in cases:
+            settings = replace(FIXTURE_SETTINGS, **case.get("settings", {}))
+            _, out = client.es("POST", "/_ingest/pipeline/_simulate", {
+                "pipeline": strip_notes(render_pipeline(rel, settings)),
+                "docs": [{"_source": case["input"]}],
+            })
+            result = out["docs"][0]
             total += 1
             if "error" in result:
                 errs = [f"pipeline error: {json.dumps(result['error'])[:300]}"]

@@ -9,7 +9,7 @@ from .check import run_check
 from .client import Client, HttpError
 from .config import load_config
 from .core import PACK_ROOT, TARGETS, VERSION, WORKFLOW_MODES, ConfigError
-from .install import InstallOptions, install, status, uninstall
+from .install import InstallOptions, install, settings_from, status, uninstall
 from .lint import lint
 from .modules import DEFAULT_MODULES, MODULES, parse_modules, resolve
 from .report import Reporter
@@ -23,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def conn(p):
         p.add_argument("--target-file", help="KEY=VALUE file with connection settings")
-        p.add_argument("--target", choices=TARGETS, help="override LAGPROF_TARGET")
+        p.add_argument("--target", choices=TARGETS, help="override RULESCOPE_TARGET")
 
     def mods(p):
         p.add_argument("--modules", default=",".join(DEFAULT_MODULES),
@@ -110,9 +110,10 @@ def main(argv: list[str] | None = None) -> int:
             rep.note("")
             return install(client, rep, InstallOptions(
                 workflow=args.workflow, space=args.space, shared_stats=args.shared_stats,
-                import_workflow=args.import_workflow, force=args.force, modules=modules))
+                import_workflow=args.import_workflow, force=args.force, modules=modules,
+                settings=settings_from(client, cfg)))
         if args.cmd == "status":
-            return status(client, rep, args.space, modules)
+            return status(client, rep, args.space, modules, settings_from(client, cfg))
         if args.cmd == "uninstall":
             if args.delete_data and not args.yes:
                 answer = input("Delete the modules' data, including history? If other copies of a module "

@@ -41,7 +41,7 @@ Then edit `targets/prod.env`. Each line is `NAME=value`, and lines starting with
 
 ```bash
 # Deployment type: self-managed | cloud | serverless
-LAGPROF_TARGET=self-managed
+RULESCOPE_TARGET=self-managed
 
 # Where Elasticsearch and Kibana are. These work for every deployment type.
 ES_URL=https://elasticsearch.example.internal:9200
@@ -63,13 +63,21 @@ ES_API_KEY=<encoded admin API key>
 # Added in step 7: API keys of each module's own workflow user.
 # RULESCOPE_CATALOG_WORKFLOW_API_KEY=<encoded key>
 # RULESCOPE_LAG_WORKFLOW_API_KEY=<encoded key>
+
+# Optional: who this cluster is, stamped on every rulescope document.
+# RULESCOPE_CLUSTER_NAME=acme-prod
+# RULESCOPE_TENANT_ID=acme
+
+# Optional privacy settings for the Rule Catalog.
+# RULESCOPE_STORE_QUERY=false
+# RULESCOPE_STORE_USERS=true
 ```
 
 **Settings:**
 
 | Setting | Needed | Value |
 | --- | --- | --- |
-| `LAGPROF_TARGET` | Always | `self-managed`, `cloud` or `serverless` |
+| `RULESCOPE_TARGET` | Always | `self-managed`, `cloud` or `serverless`. `LAGPROF_TARGET`, from before the rename, still works. |
 | `ES_URL` | Yes, unless `CLOUD_ID` is set | Elasticsearch address, including the port, for example `https://…:9200`. On Elastic Cloud, copy it from the deployment page (*Copy endpoint*). On Serverless, from *Connection details*. |
 | `KIBANA_URL` | Yes, unless `CLOUD_ID` is set | Kibana address, found in the same places |
 | `CLOUD_ID` | Never; optional on Elastic Cloud | A shortcut that encodes both addresses: the deployment name, a colon, then an encoded string. Copy it from the deployment's overview page. If you also set `ES_URL` and `KIBANA_URL`, the URLs win. Using the URLs everywhere is simplest. |
@@ -78,6 +86,12 @@ ES_API_KEY=<encoded admin API key>
 | `CA_CERT` | Only with a private certificate authority | Path to the CA certificate file |
 | `VERIFY_TLS` | No | `true` (default). Set `false` only for a throwaway test cluster. |
 | `RULESCOPE_CATALOG_WORKFLOW_API_KEY`, `RULESCOPE_LAG_WORKFLOW_API_KEY` | Recommended; see step 7 | API key of each module's own low-privilege workflow user. `LAGPROF_WORKFLOW_API_KEY`, from before the rename, still works for the lag module. `RULESCOPE_WORKFLOW_API_KEY` sets one owner for both. |
+| `RULESCOPE_CLUSTER_NAME` | No | Name stamped on every rulescope document as `rulescope.cluster.name`. Defaults to the Elasticsearch cluster name. Set a readable one, such as `acme-prod`, if you'll combine clusters in one view later. Letters, digits, `.`, `_`, `:` and `-`. |
+| `RULESCOPE_TENANT_ID` | No | Customer or business unit stamped on every document as `rulescope.tenant.id`, for providers that run rulescope in each customer's cluster. Left out when not set. Same characters as the cluster name. |
+| `RULESCOPE_STORE_QUERY` | No | `false` (default): the catalog keeps only a hash of each rule's query, which shows when it changes. `true` also stores the query text in `rulescope.rule.query`. Query text can reveal details of an environment, so leave it off if catalogs will be shared. |
+| `RULESCOPE_STORE_USERS` | No | `true` (default): the catalog keeps who created and last changed each rule (`created_by`, `updated_by`). `false` drops them. |
+
+**Changing the cluster, tenant or privacy settings later:** run `install` again. Only the pipelines that use them are updated. Documents written before keep their old values. A privacy change reaches the current rules on the catalog's next hourly sync; daily history snapshots taken before it keep what they stored.
 
 **The admin login** (`ES_API_KEY`, or `ES_USERNAME` and `ES_PASSWORD`) is only used while installing. The simplest choice is a user with the `superuser` role. A narrower set of privileges is listed under [Installer privileges](#installer-privileges).
 

@@ -37,7 +37,7 @@ The role is enough for a full sync, confirmed on 9.5.6 with a user holding only 
 
 Per-space copies add `-space-<id>` to each name. Both workflows are generated from templates in [workflows/](workflows/). `python3 -m rulescope render-workflow --modules catalog [--workflow per-space --space <id>]` writes them to `build/` for a manual import.
 
-**How a rule gets into the catalog.** The sync sends each rule to the `rulescope-catalog-rules-parse` pipeline, reduced to the fields the catalog uses (Liquid's `pick` filter). The pipeline extracts the catalog fields and drops the rest. **Query text is never stored**; `rulescope.rule.query_hash` changes when the query does. Notes, setup guides and descriptions never leave Kibana.
+**How a rule gets into the catalog.** The sync sends each rule to the `rulescope-catalog-rules-parse` pipeline, reduced to the fields the catalog uses (Liquid's `pick` filter). The pipeline extracts the catalog fields and drops the rest. **Query text isn't stored** unless the install sets `RULESCOPE_STORE_QUERY=true`; `rulescope.rule.query_hash` changes when the query does. Who created and last changed a rule (`created_by`, `updated_by`) is stored unless `RULESCOPE_STORE_USERS=false`. Notes, setup guides and descriptions never leave Kibana.
 
 ## Indices
 
@@ -48,7 +48,7 @@ Per-space copies add `-space-<id>` to each name. Both workflows are generated fr
 | `rulescope-catalog-rule-history` | Data stream, 400 days | Rule per day, ID `<date>:<space>:<rule id>` |
 | `rulescope-catalog-syncs` | Data stream, 90 days | Sync or snapshot run (`kind: sync`, `snapshot`), or a rule cap notice (`kind: rule_cap`) |
 
-Every document carries `rulescope.scope` (`global` or `space:<id>`), `rulescope.space.id` and `rulescope.sync.id`. The rule fields are listed in the design under [Rule document fields](../../rulescope-design.md#rule-document-fields). They include schedule (`interval_s`, `lookback_s`, `additional_lookback_s`, `schedule_parsed`), index patterns (local, remote and as written), the effective `timestamp_field`, ATT&CK tactics, techniques and sub-techniques, related integrations, required fields, prebuilt or custom, and the last run's status, message and search time.
+Every document carries `rulescope.scope` (`global` or `space:<id>`), `rulescope.space.id` and `rulescope.sync.id`. Every rulescope document, in every module, also carries `rulescope.cluster.name` and, when set, `rulescope.tenant.id`, stamped by the `rulescope-stamp` pipeline from the install settings `RULESCOPE_CLUSTER_NAME` (default: the Elasticsearch cluster name) and `RULESCOPE_TENANT_ID`. The rule fields are listed in the design under [Rule document fields](../../rulescope-design.md#rule-document-fields). They include schedule (`interval_s`, `lookback_s`, `additional_lookback_s`, `schedule_parsed`), index patterns (local, remote and as written), the effective `timestamp_field`, ATT&CK tactics, techniques and sub-techniques, related integrations, required fields, prebuilt or custom, and the last run's status, message and search time.
 
 The catalog records **facts**, not whether a module supports a rule. Each module decides from those facts in its own queries.
 

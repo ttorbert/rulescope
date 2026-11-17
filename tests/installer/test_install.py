@@ -66,7 +66,8 @@ def make_handler(fake: FakeCluster):
                 return self._send(200, [{"id": s} for s in fake.spaces])
 
             if path == "/" and method == "GET":
-                return self._send(200, {"version": {"number": fake.version, "build_flavor": fake.flavor}})
+                return self._send(200, {"cluster_name": "fake-cluster",
+                                        "version": {"number": fake.version, "build_flavor": fake.flavor}})
             if path == "/_license":
                 return self._send(200, {"license": {"type": fake.license_type, "status": "active"}})
             if path == "/_license/start_trial":
@@ -222,7 +223,7 @@ class ConfigTests(unittest.TestCase):
     def test_env_parsing_comments_quotes_and_expansion(self):
         text = """
         # comment
-        LAGPROF_TARGET=docker
+        RULESCOPE_TARGET=docker
         export ES_URL="https://localhost:9200"
         ES_PASSWORD=${ELASTIC_PASSWORD}   # from the lab .env
         LITERAL='${NOT_EXPANDED}'
@@ -260,14 +261,14 @@ class ConfigTests(unittest.TestCase):
             lagprof.decode_cloud_id("x:not-base64-$$$")
 
     def test_cloud_target_requires_api_key(self):
-        env = {"LAGPROF_TARGET": "cloud", "ES_URL": "https://e", "KIBANA_URL": "https://k",
+        env = {"RULESCOPE_TARGET": "cloud", "ES_URL": "https://e", "KIBANA_URL": "https://k",
                "ES_USERNAME": "u", "ES_PASSWORD": "p"}
         with self.assertRaises(lagprof.ConfigError):
             lagprof.load_config(None, env)
 
     def test_cloud_id_fills_urls(self):
         encoded = base64.b64encode(b"host.io$es1$kb1").decode()
-        cfg = lagprof.load_config(None, {"LAGPROF_TARGET": "cloud", "CLOUD_ID": f"d:{encoded}",
+        cfg = lagprof.load_config(None, {"RULESCOPE_TARGET": "cloud", "CLOUD_ID": f"d:{encoded}",
                                          "ES_API_KEY": "abc"})
         self.assertEqual(cfg.es_url, "https://es1.host.io")
         self.assertEqual(cfg.kibana_url, "https://kb1.host.io")
@@ -275,7 +276,25 @@ class ConfigTests(unittest.TestCase):
 
     def test_invalid_target(self):
         with self.assertRaises(lagprof.ConfigError):
-            lagprof.load_config(None, {"LAGPROF_TARGET": "laptop"})
+            lagprof.load_config(None, {"RULESCOPE_TARGET": "laptop"})
+
+    def test_old_target_setting_still_works(self):
+        cfg = lagprof.load_config(None, {"LAGPROF_TARGET": "docker", "ES_URL": "x", "KIBANA_URL": "y",
+                                         "ES_API_KEY": "k"})
+        self.assertEqual(cfg.target, "docker")
+
+    def test_identity_and_privacy_settings(self):
+        base = {"RULESCOPE_TARGET": "docker", "ES_URL": "x", "KIBANA_URL": "y", "ES_API_KEY": "k"}
+        cfg = lagprof.load_config(None, base)
+        self.assertEqual((cfg.cluster_name, cfg.tenant_id, cfg.store_query, cfg.store_users), ("", "", False, True))
+        cfg = lagprof.load_config(None, {**base, "RULESCOPE_CLUSTER_NAME": "acme-prod", "RULESCOPE_TENANT_ID": "acme",
+                                         "RULESCOPE_STORE_QUERY": "true", "RULESCOPE_STORE_USERS": "no"})
+        self.assertEqual((cfg.cluster_name, cfg.tenant_id, cfg.store_query, cfg.store_users),
+                         ("acme-prod", "acme", True, False))
+        for bad in ({"RULESCOPE_TENANT_ID": "acme corp"}, {"RULESCOPE_CLUSTER_NAME": "{{x}}"},
+                    {"RULESCOPE_STORE_QUERY": "maybe"}):
+            with self.assertRaises(lagprof.ConfigError):
+                lagprof.load_config(None, {**base, **bad})
 
     def test_docker_target_file_loads(self):
         cfg = lagprof.load_config("targets/docker.env", {"ELASTIC_PASSWORD": "pw"})
@@ -365,6 +384,38 @@ class LintTests(unittest.TestCase):
         self.assertEqual(lagprof.version_tuple("9.5.6"), (9, 5, 6))
         self.assertEqual(lagprof.version_tuple("9.6.0-SNAPSHOT"), (9, 6, 0))
         self.assertLess(lagprof.version_tuple("9.4.2"), lagprof.MIN_VERSION)
+
+
+class PipelineSettingsTests(unittest.TestCase):
+    STAMP = "modules/catalog/elasticsearch/ingest-pipelines/rulescope-stamp.json"
+    PARSE = "modules/catalog/elasticsearch/ingest-pipelines/rulescope-catalog-rules-parse.json"
+
+    def stamp_sets(self, settings):
+        body = resources.render_pipeline(self.STAMP, settings)
+        return {p["set"]["field"]: p["set"]["value"] for p in body["processors"] if "set" in p}
+
+    def test_stamp_gets_cluster_and_tenant(self):
+        sets = self.stamp_sets(resources.PackSettings(cluster_name="acme-prod", tenant_id="acme"))
+        self.assertEqual(sets["rulescope.cluster.name"], "acme-prod")
+        self.assertEqual(sets["rulescope.tenant.id"], "acme")
+
+    def test_no_tenant_drops_the_processor(self):
+        sets = self.stamp_sets(resources.PackSettings(cluster_name="acme-prod"))
+        self.assertNotIn("rulescope.tenant.id", sets)
+        self.assertIn("@timestamp", sets)
+
+    def test_parse_params_keep_their_type(self):
+        body = resources.render_pipeline(self.PARSE, resources.PackSettings(store_query=True, store_users=False))
+        script = next(p["script"] for p in body["processors"] if "script" in p)
+        self.assertEqual(script["params"], {"store_query": True, "store_users": False})
+
+    def test_marker_changes_with_settings(self):
+        r = next(r for r in resources.module_resources("catalog", None) if r.name == "rulescope-stamp")
+        a = resources.marker_extra(r, ["*"], None, resources.PackSettings(cluster_name="a"))
+        b = resources.marker_extra(r, ["*"], None, resources.PackSettings(cluster_name="a", tenant_id="t"))
+        self.assertNotEqual(a, b)
+        tmpl = next(r for r in resources.module_resources("catalog", None) if r.kind == "index_template")
+        self.assertEqual(resources.marker_extra(tmpl, ["*"], None, resources.PackSettings(cluster_name="a")), "")
 
 
 class CheckTests(FakeServerCase):
@@ -745,6 +796,25 @@ class InstallTests(FakeServerCase):
         self.assertIn(("deleted", "component_template", "rulescope-lag"), self.statuses())
         self.assertIn(("deleted", "role", "rulescope-lag"), self.statuses())
 
+    def test_settings_rendered_into_installed_pipelines(self):
+        cfg = lagprof.load_config(None, {"RULESCOPE_TARGET": "docker", "ES_URL": "x", "KIBANA_URL": "y",
+                                         "ES_API_KEY": "k", "RULESCOPE_TENANT_ID": "acme"})
+        settings = lagprof.settings_from(self.client, cfg)
+        self.assertEqual(settings.cluster_name, "fake-cluster")  # from GET /
+        opts = lagprof.InstallOptions(settings=settings)
+        self.assertEqual(lagprof.install(self.client, self.rep, opts), 0, self.out.getvalue())
+        stamp = self.fake.store["/_ingest/pipeline/rulescope-stamp"]
+        sets = {p["set"]["field"]: p["set"]["value"] for p in stamp["processors"] if "set" in p}
+        self.assertEqual((sets["rulescope.cluster.name"], sets["rulescope.tenant.id"]), ("fake-cluster", "acme"))
+        self.assertNotIn("[[", json.dumps(self.fake.store["/_ingest/pipeline/rulescope-catalog-rules-parse"]))
+
+        # Changing a setting updates only the pipelines that use it.
+        self.rep.lines.clear()
+        opts = lagprof.InstallOptions(settings=resources.PackSettings(cluster_name="fake-cluster", tenant_id="other"))
+        lagprof.install(self.client, self.rep, opts)
+        updated = [n for s, k, n in self.statuses() if s == "updated"]
+        self.assertEqual(updated, ["rulescope-stamp"])
+
     def test_status_reports_missing_then_current(self):
         lagprof.status(self.client, self.rep)
         self.assertIn(("missing", "component_template", "rulescope-lag"), self.statuses())
@@ -863,7 +933,7 @@ class CatalogRenderTests(unittest.TestCase):
             resources.render_module_workflow(r, "Bad Space")
 
     def test_owner_key_settings(self):
-        env = {"LAGPROF_TARGET": "docker", "ES_URL": "x", "KIBANA_URL": "y", "ES_API_KEY": "k"}
+        env = {"RULESCOPE_TARGET": "docker", "ES_URL": "x", "KIBANA_URL": "y", "ES_API_KEY": "k"}
         cfg = lagprof.load_config(None, {**env, "RULESCOPE_CATALOG_WORKFLOW_API_KEY": "c",
                                          "LAGPROF_WORKFLOW_API_KEY": "l"})
         self.assertEqual((cfg.owner_key("catalog"), cfg.owner_key("lag")), ("c", "l"))

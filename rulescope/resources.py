@@ -249,11 +249,66 @@ def render_dashboard(path: str, marker: str, space: str | None = None) -> dict:
     return body
 
 
-def marker_extra(r: "Resource", spaces: list[str], space: str | None) -> str:
+@dataclass(frozen=True)
+class PackSettings:
+    """Install settings rendered into ingest pipelines (see render_pipeline).
+
+    cluster_name and tenant_id are stamped on every document by rulescope-stamp, so a
+    cross-cluster view can tell clusters and customers apart. store_query keeps rule
+    query text in the catalog (off: only query_hash); store_users keeps created_by and
+    updated_by."""
+    cluster_name: str = ""
+    tenant_id: str = ""
+    store_query: bool = False
+    store_users: bool = True
+
+    def params(self) -> dict:
+        return {"cluster_name": self.cluster_name, "tenant_id": self.tenant_id,
+                "store_query": self.store_query, "store_users": self.store_users}
+
+
+PARAM_RE = re.compile(r"\[\[(\w+)\]\]")
+
+
+def render_params(obj, params: dict):
+    """Replace [[name]] in every string. A string that is only "[[name]]" takes the
+    param's own type, so booleans stay booleans."""
+    if isinstance(obj, dict):
+        return {k: render_params(v, params) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [render_params(v, params) for v in obj]
+    if isinstance(obj, str):
+        whole = PARAM_RE.fullmatch(obj)
+        if whole:
+            return params[whole.group(1)]
+        return PARAM_RE.sub(lambda m: str(params[m.group(1)]), obj)
+    return obj
+
+
+def render_pipeline(path: str, settings: PackSettings) -> dict:
+    """An ingest pipeline with the install settings filled in. A set processor whose
+    value renders empty (an unset tenant, say) is dropped rather than writing ""."""
+    body = render_params(load_json(path), settings.params())
+    body["processors"] = [p for p in body.get("processors", [])
+                          if not ("set" in p and p["set"].get("value") == "")]
+    return body
+
+
+def pipeline_params_used(path: str) -> set[str]:
+    return set(PARAM_RE.findall((PACK_ROOT / path).read_text()))
+
+
+def marker_extra(r: "Resource", spaces: list[str], space: str | None,
+                 settings: PackSettings | None = None) -> str:
     """Extra input to a resource's fingerprint, for resources rendered differently per install.
 
     The role depends on its spaces. A per-space dashboard is filtered to its space, so its
-    marker includes the space and older, unfiltered copies are updated on the next install."""
+    marker includes the space and older, unfiltered copies are updated on the next install.
+    A pipeline that uses install settings includes them, so changing one updates it."""
+    if r.kind == "pipeline" and r.path:
+        used = sorted(pipeline_params_used(r.path))
+        params = (settings or PackSettings()).params()
+        return ",".join(f"{k}={params[k]}" for k in used)
     if r.kind == "role":
         return ",".join(spaces)
     if r.kind == "dashboard" and space:

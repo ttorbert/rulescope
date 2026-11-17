@@ -33,7 +33,7 @@ The lag module reads rules and their data streams from the Rule Catalog: `rulesc
 | `rulescope.space.id` | keyword | Kibana space of the rule (results) or of the per-space copy (runs) |
 | `data_stream.dataset`, `data_stream.namespace` | keyword | The measured data stream; the join keys |
 
-`rulescope.cluster.name` and `rulescope.tenant.id` are mapped for cross-cluster support and aren't set yet.
+`rulescope.cluster.name` and `rulescope.tenant.id` are on every document, for cross-cluster views. The `rulescope-stamp` default pipeline sets them from the install settings `RULESCOPE_CLUSTER_NAME` (default: the Elasticsearch cluster name) and `RULESCOPE_TENANT_ID` (left out when not set).
 
 ## `rulescope-lag-results`
 

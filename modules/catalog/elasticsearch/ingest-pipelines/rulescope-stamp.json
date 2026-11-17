@@ -1,5 +1,5 @@
 {
-  "description": "rulescope: default pipeline for every rulescope index. Sets @timestamp to the arrival time when a document has none. Cluster and tenant fields are added here in a later step.",
+  "description": "rulescope: default pipeline for every rulescope index. Sets @timestamp to the arrival time when a document has none, and stamps the cluster and tenant from the install settings (RULESCOPE_CLUSTER_NAME, RULESCOPE_TENANT_ID). The installer fills in [[...]] and drops the tenant processor when no tenant is set.",
   "processors": [
     {
       "set": {
@@ -7,6 +7,22 @@
         "field": "@timestamp",
         "value": "{{{_ingest.timestamp}}}",
         "override": false
+      }
+    },
+    {
+      "set": {
+        "tag": "rulescope-stamp-cluster",
+        "field": "rulescope.cluster.name",
+        "value": "[[cluster_name]]",
+        "override": true
+      }
+    },
+    {
+      "set": {
+        "tag": "rulescope-stamp-tenant",
+        "field": "rulescope.tenant.id",
+        "value": "[[tenant_id]]",
+        "override": true
       }
     }
   ]

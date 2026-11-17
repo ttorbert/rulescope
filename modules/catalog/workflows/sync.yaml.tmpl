@@ -17,7 +17,8 @@
 #   1. notes its start time from Elasticsearch's clock
 #   2. fetches rules with the find API (one page of up to 10,000 per space)
 #      and saves each whole rule through rulescope-catalog-rules-parse, which
-#      keeps the catalog fields and drops the rest (the query is kept as a hash)
+#      keeps the catalog fields and drops the rest (the query is kept as a hash,
+#      and as text only with RULESCOPE_STORE_QUERY=true)
 #   3. resolves each enabled rule's local index patterns to data streams
 #   4. deletes rules and pairs this scope wrote before the sync started
 #   5. records the sync in rulescope-catalog-syncs
@@ -45,7 +46,8 @@ consts:
 #% end
   # The find API fields the catalog reads. Only these are sent to the parse
   # pipeline (the pick filter), which keeps bulk bodies inside Liquid's limits.
-  # The query is hashed by the pipeline and never stored.
+  # The pipeline hashes the query, and stores its text only when the install
+  # sets RULESCOPE_STORE_QUERY=true.
   rule_fields: [id, rule_id, name, enabled, type, language, severity, risk_score, tags,
                 version, revision, author, license, created_at, updated_at, created_by,
                 updated_by, max_signals, data_view_id, timestamp_override,

@@ -277,6 +277,76 @@
       }
     },
     {
+      "name": "query text kept with RULESCOPE_STORE_QUERY=true",
+      "input": {
+        "raw": {
+          "id": "r14",
+          "type": "query",
+          "interval": "5m",
+          "from": "now-6m",
+          "index": [
+            "logs-*"
+          ],
+          "query": "process.name : cmd.exe"
+        }
+      },
+      "expect": {
+        "rulescope.rule.query_hash": "*",
+        "rulescope.rule.query": "process.name : cmd.exe"
+      },
+      "settings": {
+        "store_query": true
+      }
+    },
+    {
+      "name": "user names kept by default",
+      "input": {
+        "raw": {
+          "id": "u1",
+          "name": "u1",
+          "enabled": true,
+          "type": "query",
+          "interval": "5m",
+          "from": "now-6m",
+          "index": [
+            "logs-*"
+          ],
+          "created_by": "alice",
+          "updated_by": "bob"
+        }
+      },
+      "expect": {
+        "rulescope.rule.created_by": "alice",
+        "rulescope.rule.updated_by": "bob"
+      }
+    },
+    {
+      "name": "user names dropped with RULESCOPE_STORE_USERS=false",
+      "input": {
+        "raw": {
+          "id": "u1",
+          "name": "u1",
+          "enabled": true,
+          "type": "query",
+          "interval": "5m",
+          "from": "now-6m",
+          "index": [
+            "logs-*"
+          ],
+          "created_by": "alice",
+          "updated_by": "bob"
+        }
+      },
+      "expect": {
+        "rulescope.rule.created_by": null,
+        "rulescope.rule.updated_by": null,
+        "rulescope.rule.name": "u1"
+      },
+      "settings": {
+        "store_users": false
+      }
+    },
+    {
       "name": "missing raw rule fails into on_failure",
       "input": {
         "rulescope": {}
@@ -367,7 +437,9 @@
         "status": "success"
       },
       "expect": {
-        "@timestamp": "*"
+        "@timestamp": "*",
+        "rulescope.cluster.name": "fixture-cluster",
+        "rulescope.tenant.id": "fixture-tenant"
       }
     },
     {
@@ -377,6 +449,34 @@
       },
       "expect": {
         "@timestamp": "2026-11-13T10:00:00.000Z"
+      }
+    },
+    {
+      "name": "no tenant set: the tenant field is left out",
+      "settings": {
+        "tenant_id": ""
+      },
+      "input": {
+        "status": "success"
+      },
+      "expect": {
+        "rulescope.cluster.name": "fixture-cluster",
+        "rulescope.tenant.id": null
+      }
+    },
+    {
+      "name": "install settings override a document's own cluster",
+      "input": {
+        "rulescope": {
+          "cluster": {
+            "name": "other"
+          },
+          "scope": "global"
+        }
+      },
+      "expect": {
+        "rulescope.cluster.name": "fixture-cluster",
+        "rulescope.scope": "global"
       }
     }
   ]

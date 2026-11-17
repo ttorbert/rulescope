@@ -78,6 +78,14 @@ Every document carries:
 
 The installer renders these values into a `rulescope-stamp` pipeline, set as `index.default_pipeline` in every rulescope index template. Today only rule, pair and run documents pass through a pipeline; the result bulk writes name none. So a default pipeline is the one place that reaches every document, without each workflow passing the values. The parse pipelines set the same fields, because a request that names its own pipeline skips the default one. Confirm that Serverless accepts `index.default_pipeline` in templates.
 
+**As built (step 5, confirmed on 9.5.6):**
+- **Rendered pipeline.** `rulescope-stamp.json` holds `[[cluster_name]]` and `[[tenant_id]]`; the installer fills them in, and drops the tenant processor when no tenant is set, so the field is absent rather than empty. Both use `override: true`: the install setting wins over anything a document brings. The values are checked against `[A-Za-z0-9][A-Za-z0-9._:-]{0,127}`, because they become literal pipeline values.
+- **Cluster name default.** Without `RULESCOPE_CLUSTER_NAME`, the installer reads `cluster_name` from `GET /`. `status` prints the settings it compares against.
+- **Updates.** A pipeline's fingerprint includes the settings it uses, so changing one updates only that pipeline. Documents written before keep their values; documents from before step 5 have no cluster or tenant.
+- **Privacy.** `RULESCOPE_STORE_QUERY=true` stores the query in `rulescope.rule.query` (`match_only_text`, searchable from ES|QL); `RULESCOPE_STORE_USERS=false` drops `created_by` and `updated_by`. Both are script params of `rulescope-catalog-rules-parse`, and both take effect on the next sync.
+- **Settings renamed.** `RULESCOPE_TARGET` replaces `LAGPROF_TARGET`, which still works, as `LAGPROF_WORKFLOW_API_KEY` does for the lag module.
+- **Lab check.** After a sync and a lag run, every new document in the catalog rules, rule streams, syncs and lag runs carried the cluster and tenant. A probe document in each of the other four indices (rule history, results, stream stats, host lag) was stamped too. Store query on: 2,198 of 2,304 rules kept their query, and ES|QL matched on it; back off: none did.
+
 ### Cross-cluster search (planned, built later)
 
 A managed security provider can work in two ways. The design supports both, and the first release builds neither.
